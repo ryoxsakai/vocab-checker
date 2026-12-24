@@ -1937,6 +1937,40 @@ function quizEquivalent(a,b) {
   return x===y||quizEquivalentGroups.some(g=>g.has(x)&&g.has(y));
 }
 
+// Scope notes and predictable Japanese adjective/noun morphology can hide
+// overlap (厳格さ / 厳格な, 厳しさ / 厳しい). This is a conservative
+// exclusion test, not a dictionary of all Japanese synonyms.
+function quizBareGlosses(s) {
+  return String(s??'').normalize('NFKC').replace(/〈([^〉]*)〉|<([^>]*)>|\(([^()]*)\)|【([^】]*)】|\[([^\[\]]*)\]/g,(whole,...groups)=>{
+    const note=groups.slice(0,5).find(g=>g!==undefined)||'';
+    return /(?:ない|ず|否定|未|無|非)/.test(note)?whole:'';
+  }).split(/[、,，;；／/。\n]/).map(x=>quizNormalize(x).replace(/^[~〜…]+(?:から|まで|を|が|に|の|へ|と|で|は|も)?/,'')).filter(Boolean);
+}
+function quizRecallStems(s) {
+  const results=new Set();
+  for(const v of quizBareGlosses(s)) {
+    results.add(v);
+    // Only reduce a clear Japanese lexical stem. Never strip a negative suffix.
+    const stem=v.replace(/(?:させる|される|している|する|した|的な|である|しい|しさ|な|さ)$/,(end)=>end==='しい'||end==='しさ'?'し':'');
+    if(stem!==v&&stem.length>=2&&/[一-龯々ァ-ヶ]/.test(stem))results.add(stem);
+  }
+  return results;
+}
+function quizPartOfSpeech(w){
+  const meaning=String(w.meaning??'').normalize('NFKC');
+  const explicit=meaning.match(/^\s*(?:[〈<\[(【]\s*)?(名詞|動詞|形容詞|副詞|自動詞|他動詞|noun|verb|adj\.?|adv\.?)(?=\s|[〉>\])】.:：])/i);
+  if(explicit){const p=explicit[1].toLowerCase();return /形容詞|adj/.test(p)?'adjective':/副詞|adv/.test(p)?'adverb':/動詞|verb/.test(p)?'verb':'noun';}
+  const glosses=quizBareGlosses(meaning);
+  const first=glosses[0]||quizNormalize(meaning);
+  const english=quizWordKey(w.word);
+  const adjectiveEnding=/(?:的な|的である|な|しい|やすい|にくい|らしい|のある|のない|大きい|小さい|けだるい|ずるい|薄っぺらい|よい|いい|危うい|[悪良高低長短強弱深浅軽重広狭早遅速遠近固硬堅柔若古新暑寒熱冷厚薄甘辛苦丸細太怖痛鈍鋭賢醜濃淡汚]い)$/;
+  if(adjectiveEnding.test(first)||(/(?:い|の|た|ない|的)$/.test(first)&&glosses.some(g=>adjectiveEnding.test(g))))return 'adjective';
+  if(/(?:として|ずつ|ごと|ほど|ばかり|しばしば|たびたび|とても|すでに|ほとんど|とっくに|[一-龯々]的に)$/.test(first)||(/ly$/.test(english)&&glosses.some(g=>/(?:に|く|と|て)$/.test(g))))return 'adverb';
+  if(/(?:able|ible|ous|ive|ful|less|esque|ish|ic|ical|ant|ent|al|ary|ory)$/.test(english)&&/(?:い|の|的|ない|した)$/.test(first))return 'adjective';
+  if(/(?:する|される|させる|できる|れる|られる|える|める|ずる|づく|つく|む|ぶ|ぬ|く|ぐ|す|つ|る|う)$/.test(first))return 'verb';
+  if(/(?:に|として)$/.test(first))return 'adverb';
+  return 'noun';
+}
 const quizStop = new Set(['する','される','させる','こと','もの','なる','いる','ある','できる','よう','ため','とき','その','それ','人','的','し','の','を','に','が','て','な','で','と','も','は','から','まで','として','など']);
 let quizSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja',{granularity:'word'}) : null;
 function quizFeatures(w) {
@@ -1950,30 +1984,38 @@ function quizFeatures(w) {
   const kanji = new Set(text.match(/[一-龯々]/g)||[]);
   const bigrams = new Set();
   for (let i=0;i<text.length-1;i++) { const v=text.slice(i,i+2); if (!quizStop.has(v) && /[一-龯々ァ-ヶ]/.test(v)) bigrams.add(v); }
-  let pos = 'noun';
-  const first = meaning.split(/[／/；;、]/)[0].trim();
-  if (/^[（(〈<]?\s*[名nＮ][詞）)]/.test(first)) pos='noun';
-  else if (/^[（(〈<]?\s*[動vＶ][詞）)]|[～〜~]を|[～〜~]に.*(?:する|させる|与える)|(?:する|される|させる|できる|れる|られる|える|める|ずる|づく|つく|む|ぶ|ぬ|く|ぐ|す|つ|る|う)$/.test(first)) pos='verb';
-  else if (/(?:的な|な|しい|い|らしい|のある|のない)$/.test(first)) pos='adjective';
-  else if (/(?:に|く|として|ずつ|ごと)$/.test(first)) pos='adverb';
-  return {row:w,word:quizNormalize(w.word),meaning:text,gloss:quizGlosses(meaning),coreGloss:quizCoreGlosses(meaning),tokens,kanji,bigrams,pos};
+  const pos=quizPartOfSpeech(w);
+  return {row:w,word:quizNormalize(w.word),meaning:text,gloss:quizGlosses(meaning),coreGloss:quizCoreGlosses(meaning),recallStems:quizRecallStems(meaning),tokens,kanji,bigrams,pos};
 }
 function quizOverlap(a,b) { let count=0; for (const x of a) if (b.has(x)) count++; return count; }
 function quizSimilarity(a,b) {
   const dice=(x,y)=>2*quizOverlap(x,y)/Math.max(1,x.size+y.size);
   return 5*dice(a.tokens,b.tokens)+2.5*dice(a.bigrams,b.bigrams)+1.5*dice(a.kanji,b.kanji)+(a.pos===b.pos?0.65:0);
 }
+function quizTooClose(a,b){
+  if(quizEquivalent(a,b)||quizOverlap(a.recallStems,b.recallStems))return true;
+  // Near-identical multi-character glosses should not compete even if one
+  // contains an extra qualification or a minor spelling variation.
+  const common=quizOverlap(a.bigrams,b.bigrams);
+  return common>=2 && 2*common/Math.max(1,a.bigrams.size+b.bigrams.size)>=0.75;
+}
 function quizOptions(question, candidates, meaningAnswer, rng=Math.random) {
   const q=question.row ? question : quizFeatures(question);
   const answerOf=f=>meaningAnswer?f.row.meaning:f.row.word;
   const used=new Set([quizNormalize(answerOf(q))]);
-  const ranked=candidates.map(f=>f.row?f:quizFeatures(f)).filter(f=>!quizEquivalent(f,q) && !used.has(quizNormalize(answerOf(f)))).map(f=>({f,rank:quizSimilarity(q,f),jitter:rng()*0.12})).sort((a,b)=>(b.rank+b.jitter)-(a.rank+a.jitter));
+  const ranked=candidates.map(f=>f.row?f:quizFeatures(f))
+    .filter(f=>f.pos===q.pos && !quizTooClose(f,q) && !used.has(quizNormalize(answerOf(f))))
+    .map(f=>({f,rank:quizSimilarity(q,f),jitter:rng()*0.12})).sort((a,b)=>(b.rank+b.jitter)-(a.rank+a.jitter));
+  const selected=[q];
   const result=[{text:answerOf(q),correct:true}];
   for (const {f} of ranked) {
-    const key=quizNormalize(answerOf(f)); if (used.has(key)) continue;
-    used.add(key); result.push({text:answerOf(f),correct:false});
+    const key=quizNormalize(answerOf(f));
+    if (used.has(key)||selected.some(other=>quizTooClose(f,other))) continue;
+    used.add(key); selected.push(f); result.push({text:answerOf(f),correct:false});
     if(result.length===4)break;
   }
+  // Prefer skipping an ambiguous question to manufacturing mixed-POS or
+  // near-equivalent distractors if the available pool cannot supply three.
   if(result.length!==4)return null;
   for(let i=result.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[result[i],result[j]]=[result[j],result[i]]}
   return result;
