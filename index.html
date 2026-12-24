@@ -1902,6 +1902,41 @@ function quizNormalize(s) {
 function quizGlosses(s) {
   return new Set(String(s).split(/[、,，;；／/。\n]/).map(quizNormalize).filter(Boolean));
 }
+
+/* Keep near-miss distractors, but never use a verified equivalent as a wrong answer.
+   Scope notes are often printed inside brackets: 〈法・規則などが〉～を禁止する.
+   Only strip argument/grammar annotations, not negation or lexical modifiers. */
+function quizCoreGlosses(s) {
+  let value=String(s ?? '').normalize('NFKC');
+  value=value.replace(/〈([^〉]*)〉|<([^>]*)>|\(([^()]*)\)|【([^】]*)】|\[([^\[\]]*)\]/g,(whole,...groups)=>{
+    const note=groups.slice(0,5).find(g=>g!==undefined)?.trim()||'';
+    if(/(?:ない|ず|否定|未|無|非)/.test(note))return whole;
+    if(/(?:など|等|の場合|のこと|が$|を$|に$|と$)/.test(note)||/^(?:人|物|もの|事|場所|状況|名詞|動詞|形容詞|副詞|他動詞|自動詞|可算|不可算|名|動|形|副|他|自)$/.test(note))return '~';
+    return whole;
+  });
+  const results=new Set();
+  for(const gloss of value.split(/[、,，;；／/。\n]/)){
+    const core=quizNormalize(gloss).replace(/^(?:[~〜…]+(?:から|まで|を|が|に|の|へ|と|で|は|も)?)+/,'').trim();
+    if(!core)continue;
+    results.add(core);
+    // A noun and its plain suru verb share the same core meaning in a recall quiz.
+    if(/^[一-龯々]{2,}(?:する|している)$/.test(core))results.add(core.replace(/(?:する|している)$/,''));
+  }
+  return results;
+}
+function quizWordKey(s) { return quizNormalize(s).replace(/[~〜…]+$/,''); }
+const quizEquivalentGroups=[
+  ['ban','prohibit'],
+  ['endure','put up with'],
+  ['aware','be aware of'],
+  ['preserve','protect']
+].map(g=>new Set(g.map(quizWordKey)));
+function quizEquivalent(a,b) {
+  if(a.word===b.word||a.meaning===b.meaning||quizOverlap(a.gloss,b.gloss)||quizOverlap(a.coreGloss,b.coreGloss))return true;
+  const x=quizWordKey(a.row.word),y=quizWordKey(b.row.word);
+  return x===y||quizEquivalentGroups.some(g=>g.has(x)&&g.has(y));
+}
+
 const quizStop = new Set(['する','される','させる','こと','もの','なる','いる','ある','できる','よう','ため','とき','その','それ','人','的','し','の','を','に','が','て','な','で','と','も','は','から','まで','として','など']);
 let quizSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja',{granularity:'word'}) : null;
 function quizFeatures(w) {
@@ -1921,7 +1956,7 @@ function quizFeatures(w) {
   else if (/^[（(〈<]?\s*[動vＶ][詞）)]|[～〜~]を|[～〜~]に.*(?:する|させる|与える)|(?:する|される|させる|できる|れる|られる|える|める|ずる|づく|つく|む|ぶ|ぬ|く|ぐ|す|つ|る|う)$/.test(first)) pos='verb';
   else if (/(?:的な|な|しい|い|らしい|のある|のない)$/.test(first)) pos='adjective';
   else if (/(?:に|く|として|ずつ|ごと)$/.test(first)) pos='adverb';
-  return {row:w,word:quizNormalize(w.word),meaning:text,gloss:quizGlosses(meaning),tokens,kanji,bigrams,pos};
+  return {row:w,word:quizNormalize(w.word),meaning:text,gloss:quizGlosses(meaning),coreGloss:quizCoreGlosses(meaning),tokens,kanji,bigrams,pos};
 }
 function quizOverlap(a,b) { let count=0; for (const x of a) if (b.has(x)) count++; return count; }
 function quizSimilarity(a,b) {
@@ -1932,7 +1967,7 @@ function quizOptions(question, candidates, meaningAnswer, rng=Math.random) {
   const q=question.row ? question : quizFeatures(question);
   const answerOf=f=>meaningAnswer?f.row.meaning:f.row.word;
   const used=new Set([quizNormalize(answerOf(q))]);
-  const ranked=candidates.map(f=>f.row?f:quizFeatures(f)).filter(f=>f.word!==q.word && f.meaning!==q.meaning && !quizOverlap(f.gloss,q.gloss) && !used.has(quizNormalize(answerOf(f)))).map(f=>({f,rank:quizSimilarity(q,f),jitter:rng()*0.12})).sort((a,b)=>(b.rank+b.jitter)-(a.rank+a.jitter));
+  const ranked=candidates.map(f=>f.row?f:quizFeatures(f)).filter(f=>!quizEquivalent(f,q) && !used.has(quizNormalize(answerOf(f)))).map(f=>({f,rank:quizSimilarity(q,f),jitter:rng()*0.12})).sort((a,b)=>(b.rank+b.jitter)-(a.rank+a.jitter));
   const result=[{text:answerOf(q),correct:true}];
   for (const {f} of ranked) {
     const key=quizNormalize(answerOf(f)); if (used.has(key)) continue;
