@@ -105,3 +105,26 @@ test('quiz modal retains score and deadline; traps focus and returns it on close
  assert.equal(h.key('Escape'),true);
  assert.equal(h.doc.activeElement,launcher);assert.equal(main.inert,false);assert.equal(prior.inert,true);assert.equal(h.run('quizSession'),null);
 });
+
+test('austerity and near-duplicate meanings: every option is the same inferred POS and pairwise distinct',()=>{
+ const h=harness();h.ctx.input=readFileSync(new URL('../eiken-1.csv',import.meta.url),'utf8');
+ const result=h.run(`(()=>{
+  const pool=parseEikenCSV(input,2946).map(quizFeatures),q=pool.find(f=>f.row.word==='austerity');
+  const stringent=pool.find(f=>f.row.word==='stringent'),rigorous=pool.find(f=>f.row.word==='rigorous');
+  const checks=[q.pos,stringent.pos,rigorous.pos,quizTooClose(q,stringent),quizTooClose(q,rigorous),quizTooClose(stringent,rigorous),pool.find(f=>f.row.word==='stagnant').pos];
+  for(const f of [q,stringent,rigorous])for(const dir of [true,false])for(let seed=0;seed<20;seed++){
+    let z=seed+1;const rng=()=>{z=(Math.imul(z,1664525)+1013904223)>>>0;return z/4294967296};
+    const opts=quizOptions(f,pool,dir,rng);if(!opts||opts.length!==4||opts.filter(o=>o.correct).length!==1)return ['invalid choices'];
+    const selected=opts.map(o=>pool.find(p=>(dir?p.row.meaning:p.row.word)===o.text&&p.pos===f.pos));
+    if(selected.some(p=>!p)||selected.some((p,i)=>selected.slice(i+1).some(other=>quizTooClose(p,other))))return ['mixed POS or ambiguous choices'];
+  }return checks;
+ })()`);
+ assert.deepEqual(Array.from(result),['noun','adjective','adjective',true,true,true,'adjective']);
+});
+
+test('distractors are mutually distinct, not just distinct from the correct answer',()=>{
+ const h=harness();h.ctx.set=[{word:'policy',meaning:'政策'},{word:'severity',meaning:'厳格さ、厳しさ'},{word:'strictness',meaning:'規律の厳格さ、厳しさ'},{word:'influence',meaning:'影響力'},{word:'reform',meaning:'改革'},{word:'tax',meaning:'税金'},{word:'strict',meaning:'厳しい、厳格な'}];
+ const result=h.run('quizOptions(set[0],set,true,()=>0.5)');
+ assert.equal(result.length,4); assert.ok(!result.some(x=>x.text==='厳しい、厳格な'));
+ assert.ok(result.filter(x=>x.text.includes('厳しさ')).length<=1);
+});
