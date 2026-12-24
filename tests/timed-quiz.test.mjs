@@ -51,3 +51,30 @@ test('timer deadline, double tap protection, score, timeout, replay and close',(
  assert.equal(h.run('quizSession.missed.length'),2);h.run('advanceQuiz()');assert.equal(h.doc.getElementById('quizFinalScore').textContent,'1 / 3');
  h.run('restartQuiz(true)');assert.equal(h.run('quizSession.questions.length'),2);h.run('closeQuiz()');assert.equal(h.run('quizSession'),null);
 });
+
+test('Eiken EX 2 equivalents are excluded in both directions, including scope annotations',()=>{
+ const h=harness();h.ctx.input=readFileSync(new URL('../eiken-2.csv',import.meta.url),'utf8');
+ const cases=h.run(`(()=>{
+  const rows=parseEikenCSV(input,2020),pool=rows.map(quizFeatures);
+  const pairs=[[39,805],[181,1355],[1143,1617],[8,908]];
+  function rand(seed){let z=seed>>>0;return()=>{z=(Math.imul(z,1664525)+1013904223)>>>0;return z/4294967296}}
+  let count=0;
+  for(const [a,b] of pairs)for(const [q,d] of [[a,b],[b,a]])for(const direction of [true,false])for(let seed=1;seed<=50;seed++){
+   const opts=quizOptions(pool[q-1],pool,direction,rand(seed));
+   const forbidden=direction?pool[d-1].row.meaning:pool[d-1].row.word;
+   if(opts?.length!==4||opts.filter(o=>o.correct).length!==1||new Set(opts.map(o=>o.text)).size!==4||opts.some(o=>!o.correct&&o.text===forbidden))return -1;
+   count++;
+  }return count;
+ })()`);
+ assert.equal(cases,800);
+});
+test('core meaning excludes annotated synonyms, not distinct concepts or negation',()=>{
+ const h=harness();const result=h.run(`(()=>{
+  const q=quizFeatures({word:'ban',meaning:'～を禁止する'});
+  const synonym=quizFeatures({word:'prohibit',meaning:'〈法・規則などが〉～を禁止する'});
+  const near=quizFeatures({word:'restrict',meaning:'～を制限する'});
+  const negative=quizFeatures({word:'permit',meaning:'～を禁止しない'});
+  return [quizEquivalent(q,synonym),quizEquivalent(q,near),quizEquivalent(q,negative)];
+ })()`);
+ assert.deepEqual(Array.from(result),[true,false,false]);
+});
