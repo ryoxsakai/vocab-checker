@@ -7,15 +7,19 @@ const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 function harness(){
  let now=0,raf=0;const nodes=new Map(),pending=new Map();
  class E {
-  constructor(){this.children=[];this.textContent='';this.value='10';this.style={};this.dataset={};this.classes=new Set();this.classList={add:c=>this.classes.add(c),remove:c=>this.classes.delete(c),contains:c=>this.classes.has(c),toggle:(c,v)=>v?this.classes.add(c):this.classes.delete(c)};this.attributes={};this.hidden=false;}
+  constructor(){this.children=[];this.textContent='';this.value='10';this.style={};this.dataset={};this.classes=new Set();this.classList={add:c=>this.classes.add(c),remove:c=>this.classes.delete(c),contains:c=>this.classes.has(c),toggle:(c,v)=>v?this.classes.add(c):this.classes.delete(c)};this.attributes={};this.hidden=false;this.inert=false;this.isConnected=true;}
   append(...n){this.children.push(...n)}replaceChildren(){this.children=[]}
   addEventListener(){}setAttribute(k,v){this.attributes[k]=v}
   querySelector(){return this.children[2]}
+  focus(){doc.activeElement=this}
+  closest(){return null}
+  querySelectorAll(){return [doc.getElementById('quizClose'),...doc.getElementById('quizChoices').children,doc.getElementById('quizNext')].filter(b=>!b.disabled)}
  }
- const doc={addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,new E());return nodes.get(id)},createElement(){return new E()}};
+ const listeners={};const doc={addEventListener(type,f){listeners[type]=f},getElementById(id){if(!nodes.has(id))nodes.set(id,new E());return nodes.get(id)},createElement(){return new E()},querySelector(){return this.getElementById('flashLauncher')}};
+ doc.body=new E();doc.body.children=[doc.getElementById('main'),doc.getElementById('quizOverlay'),doc.getElementById('priorInert')];doc.getElementById('priorInert').inert=true;doc.activeElement=doc.getElementById('flashLauncher');
  const ctx=vm.createContext({document:doc,window:{addEventListener(){}},performance:{now:()=>now},requestAnimationFrame:f=>(pending.set(++raf,f),raf),cancelAnimationFrame:id=>pending.delete(id)});
  vm.runInContext(script,ctx);
- return {ctx,doc,at(t){now=t},run(s){return vm.runInContext(s,ctx)}};
+ return {ctx,doc,at(t){now=t},key(key,options={}){let handled=false;listeners.keydown?.({key,...options,preventDefault(){handled=true}});return handled},run(s){return vm.runInContext(s,ctx)}};
 }
 const words=[
  {no:1,word:'reject',meaning:'拒否する'}, {no:2,word:'refuse',meaning:'拒否する'},
@@ -77,4 +81,27 @@ test('core meaning excludes annotated synonyms, not distinct concepts or negatio
   return [quizEquivalent(q,synonym),quizEquivalent(q,near),quizEquivalent(q,negative)];
  })()`);
  assert.deepEqual(Array.from(result),[true,false,false]);
+});
+
+test('quiz modal retains score and deadline; traps focus and returns it on close',()=>{
+ const h=harness();h.ctx.words=words;
+ const launcher=h.doc.getElementById('flashLauncher'),main=h.doc.getElementById('main'),prior=h.doc.getElementById('priorInert');
+ h.doc.getElementById('flashMode').value='quiz';
+ h.run("allWords['1900']=words;currentWords=words.slice(0,3);currentTableBook='1900';openFlash()");
+ assert.equal(h.doc.activeElement,h.doc.getElementById('quizPrompt'));
+ assert.equal(main.inert,true);assert.equal(prior.inert,true);
+ assert.equal(h.key('Tab'),true);assert.equal(h.doc.activeElement,h.doc.getElementById('quizClose'));
+ assert.equal(h.key('Tab',{shiftKey:true}),true);assert.equal(h.doc.activeElement,h.doc.getElementById('quizChoices').children[3]);
+ h.doc.getElementById('quizPrompt').focus();
+ const correct=h.run('quizSession.questions[0].options.findIndex(o=>o.correct)');
+ assert.equal(h.key(String(correct+1)),true);
+ assert.equal(h.doc.activeElement,h.doc.getElementById('quizNext'));
+ assert.equal(h.key('Enter'),true);
+ assert.equal(h.doc.activeElement,h.doc.getElementById('quizPrompt'));
+ assert.equal(h.run('quizSession.index'),1);assert.equal(h.run('quizSession.score'),1);
+ const deadline=h.run('quizSession.deadline');
+ h.at(200);h.key('Enter');h.run('openFlash();startQuiz()');
+ assert.equal(h.run('quizSession.index'),1);assert.equal(h.run('quizSession.score'),1);assert.equal(h.run('quizSession.deadline'),deadline);
+ assert.equal(h.key('Escape'),true);
+ assert.equal(h.doc.activeElement,launcher);assert.equal(main.inert,false);assert.equal(prior.inert,true);assert.equal(h.run('quizSession'),null);
 });
