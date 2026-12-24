@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+function harness(){
+ let now=0,raf=0;const nodes=new Map(),pending=new Map();
+ class E {
+  constructor(){this.children=[];this.textContent='';this.value='10';this.style={};this.dataset={};this.classes=new Set();this.classList={add:c=>this.classes.add(c),remove:c=>this.classes.delete(c),contains:c=>this.classes.has(c),toggle:(c,v)=>v?this.classes.add(c):this.classes.delete(c)};this.attributes={};this.hidden=false;}
+  append(...n){this.children.push(...n)}replaceChildren(){this.children=[]}
+  addEventListener(){}setAttribute(k,v){this.attributes[k]=v}
+  querySelector(){return this.children[2]}
+ }
+ const doc={addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,new E());return nodes.get(id)},createElement(){return new E()}};
+ const ctx=vm.createContext({document:doc,window:{addEventListener(){}},performance:{now:()=>now},requestAnimationFrame:f=>(pending.set(++raf,f),raf),cancelAnimationFrame:id=>pending.delete(id)});
+ vm.runInContext(script,ctx);
+ return {ctx,doc,at(t){now=t},run(s){return vm.runInContext(s,ctx)}};
+}
+const words=[
+ {no:1,word:'reject',meaning:'拒否する'}, {no:2,word:'refuse',meaning:'拒否する'},
+ {no:3,word:'decline',meaning:'申し出を断る、拒む'}, {no:4,word:'deny',meaning:'否定する'},
+ {no:5,word:'oppose',meaning:'反対する、拒絶する'}, {no:6,word:'tree',meaning:'木'},
+ {no:7,word:'bicycle',meaning:'自転車'}, {no:8,word:'pencil',meaning:'鉛筆'} ];
+test('similar meanings prioritized, identical gloss excluded, four distinct answers',()=>{
+ const h=harness();h.ctx.words=words;
+ const res=h.run('quizOptions(quizFeatures(words[0]),words.map(quizFeatures),true,()=>0.5)');
+ assert.equal(res.length,4);assert.equal(res.filter(x=>x.correct).length,1);
+ assert.equal(new Set(res.map(x=>x.text)).size,4);
+ assert.equal(res.filter(x=>x.text==='拒否する').length,1);
+ assert.ok(res.some(x=>x.text==='反対する、拒絶する'));assert.ok(!res.some(x=>x.text==='木'));
+ const rev=h.run('quizOptions(words[0],words,false,()=>0.5)');
+ assert.ok(rev.some(x=>x.text==='reject'&&x.correct));assert.ok(!rev.some(x=>x.text==='refuse'));
+});
+test('actual Eiken books: both directions yield four distinct choices',()=>{
+ for(const [key,max] of Object.entries({'eiken-pre2':1450,'eiken-2':2020,'eiken-pre1':2412,'eiken-1':2946})){
+  const h=harness();h.ctx.input=readFileSync(new URL('../'+key+'.csv',import.meta.url),'utf8');h.ctx.max=max;
+  const res=h.run('(()=>{const w=parseEikenCSV(input,max),f=w.map(quizFeatures);return [0,Math.floor(max/2),max-1].flatMap(i=>[true,false].map(d=>quizOptions(f[i],f,d,()=>0.5)))})()');
+  for(const options of res){assert.equal(options.length,4);assert.equal(options.filter(x=>x.correct).length,1);assert.equal(new Set(options.map(x=>x.text)).size,4)}
+ }
+});
+test('timer deadline, double tap protection, score, timeout, replay and close',()=>{
+ const h=harness();h.ctx.words=words;
+ h.run("allWords['1900']=words;currentWords=words.slice(0,3);currentTableBook='1900';startQuiz()");
+ const correct=h.run('quizSession.questions[0].options.findIndex(o=>o.correct)');
+ h.at(100);h.run('quizAnswer('+correct+');quizAnswer('+correct+')');assert.equal(h.run('quizSession.score'),1);
+ assert.ok(h.doc.getElementById('quizChoices').children[correct].classList.contains('correct'));
+ h.run('advanceQuiz()');const wrong=h.run('quizSession.questions[1].options.findIndex(o=>!o.correct)');
+ h.run('quizAnswer('+wrong+')');assert.equal(h.run('quizSession.score'),1);assert.ok(h.doc.getElementById('quizChoices').children[wrong].classList.contains('incorrect'));
+ h.run('advanceQuiz()');h.at(10300);h.run('quizTick()');assert.match(h.doc.getElementById('quizFeedback').textContent,/時間切れ/);
+ assert.equal(h.run('quizSession.missed.length'),2);h.run('advanceQuiz()');assert.equal(h.doc.getElementById('quizFinalScore').textContent,'1 / 3');
+ h.run('restartQuiz(true)');assert.equal(h.run('quizSession.questions.length'),2);h.run('closeQuiz()');assert.equal(h.run('quizSession'),null);
+});

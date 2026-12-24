@@ -748,6 +748,46 @@
   }
   .btn-prev:disabled { opacity: 0.35; cursor: default; }
 
+
+  /* ── TIMED FLASH QUIZ ── */
+  .settings-modal { max-height: calc(100dvh - 72px); overflow-y: auto; }
+  .quiz-config { display:flex; gap:10px; margin-bottom:14px; }
+  .quiz-config .control-group { flex:1; min-width:0; }
+  .quiz-config [hidden] { display:none; }
+  .quiz-modal { max-height:calc(100dvh - 40px); overflow-y:auto; max-width:420px; padding:24px 20px 20px; }
+  .quiz-header { display:flex; align-items:center; justify-content:space-between; padding-right:36px; gap:8px; }
+  .quiz-header strong { color:var(--text); font-size:13px; }
+  .quiz-score { font-size:12px; color:var(--text-sub); font-variant-numeric:tabular-nums; }
+  .quiz-timer-head { display:flex; justify-content:space-between; font-size:11px; color:var(--text-sub); margin:14px 0 6px; }
+  .quiz-timer { height:7px; border-radius:99px; background:var(--border); overflow:hidden; }
+  .quiz-timer-fill { height:100%; width:100%; background:linear-gradient(90deg,#7d8bf1,#a58deb); border-radius:inherit; transform-origin:left; transition:background .2s; }
+  .quiz-timer-fill.urgent { background:linear-gradient(90deg,#ee9caa,#df647b); }
+  .quiz-prompt { margin:16px 0; min-height:64px; display:grid; align-content:center; gap:5px; }
+  .quiz-prompt-word { font-weight:700; font-size:clamp(23px,6.7vw,36px); line-height:1.25; overflow-wrap:anywhere; color:var(--text); }
+  .quiz-prompt-word.jp { font:600 clamp(17px,4.8vw,24px)/1.45 'Noto Sans JP',sans-serif; }
+  .quiz-choices { display:grid; gap:8px; }
+  .quiz-choice { display:grid; grid-template-columns:26px 1fr 20px; align-items:center; gap:6px; width:100%; min-height:50px; padding:10px 11px; border:1px solid var(--border); border-radius:12px; background:var(--surface2); color:var(--text); font:500 14px/1.45 'Noto Sans JP',sans-serif; text-align:left; transition:background .22s,border-color .22s,transform .16s; cursor:pointer; overflow-wrap:anywhere; }
+  @media (hover:hover) { .quiz-choice:not(:disabled):hover { border-color:var(--accent); transform:translateY(-1px); } }
+  .quiz-choice:not(:disabled):active { transform:scale(.98); }
+  .quiz-choice:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .quiz-choice:disabled { cursor:default; opacity:1; }
+  .quiz-choice-num { font:600 12px 'Outfit',sans-serif; color:var(--text-sub); background:var(--surface); border-radius:7px; padding:5px 0; text-align:center; }
+  .quiz-choice-mark { font-size:19px; font-weight:700; text-align:center; }
+  .quiz-choice.correct { background:#fce5ee; border-color:#e5a6bc; color:#802b51; animation:quiz-pop .24s ease-out; }
+  .quiz-choice.incorrect { background:#e0edfc; border-color:#9fc2e9; color:#285781; animation:quiz-pop .24s ease-out; }
+  .quiz-choice.correct .quiz-choice-num { color:#802b51;background:#fff4f8; }
+  .quiz-choice.incorrect .quiz-choice-num { color:#285781;background:#f4f9ff; }
+  .quiz-feedback { min-height:42px; font-size:13px; font-weight:600; line-height:1.5; margin:10px 0 8px; color:var(--text-sub); }
+  .quiz-feedback.correct { color:#cf5c87; }
+  .quiz-feedback.incorrect { color:#548bc7; }
+  .quiz-next:disabled { opacity:.38; box-shadow:none; cursor:default; }
+  .quiz-summary { text-align:center; padding:24px 0 12px; }
+  .quiz-summary strong { font:700 42px 'Outfit',sans-serif; color:var(--accent); }
+  .quiz-summary p { color:var(--text-sub); font-size:14px; }
+  .quiz-modal [hidden] { display:none !important; }
+  @keyframes quiz-pop { 0%{transform:scale(.975)} 100%{transform:scale(1)} }
+  @media (prefers-reduced-motion:reduce) { .quiz-choice,.quiz-timer-fill{animation:none!important;transition:none!important;} }
+
   /* ── TOAST ── */
   .toast {
     position: fixed;
@@ -1100,6 +1140,22 @@
         </select>
       </div>
     </div>
+    <div class="quiz-config">
+      <div class="control-group">
+        <label for="flashMode">フラッシュチェック</label>
+        <select class="control-select" id="flashMode" onchange="syncFlashMode();saveSettings()">
+          <option value="card">暗記カード</option>
+          <option value="quiz">時間制限付き4択</option>
+        </select>
+      </div>
+      <div class="control-group" id="quizSecondsGroup" hidden>
+        <label for="quizSeconds">1問の制限時間</label>
+        <select class="control-select" id="quizSeconds" onchange="saveSettings()">
+          <option value="5">5秒</option><option value="8">8秒</option><option value="10" selected>10秒</option>
+          <option value="15">15秒</option><option value="20">20秒</option><option value="30">30秒</option><option value="60">60秒</option>
+        </select>
+      </div>
+    </div>
     <div class="generate-btn-wrap">
       <button class="reset-btn" onclick="resetAll()">↺ リセット</button>
       <button class="generate-btn" onclick="generateTable()">✦ 生成</button>
@@ -1164,6 +1220,26 @@
   </div>
 </div>
 
+<!-- TIMED FLASH QUIZ -->
+<div class="modal-overlay" id="quizOverlay" role="dialog" aria-modal="true" aria-label="時間制限付き4択" aria-hidden="true" inert>
+  <div class="modal quiz-modal">
+    <button class="modal-close" id="quizClose" onclick="closeQuiz()" aria-label="4択を閉じる">✕</button>
+    <div class="quiz-header"><strong id="quizProgress">1 / 10</strong><span class="quiz-score" id="quizScore">正解 0</span></div>
+    <div id="quizQuestion">
+      <div class="quiz-timer-head"><span>残り時間</span><span id="quizTime">10.0 秒</span></div>
+      <div class="quiz-timer" role="progressbar" id="quizTimer" aria-label="残り時間" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="quiz-timer-fill" id="quizTimerFill"></div></div>
+      <div class="quiz-prompt"><div class="flash-no" id="quizNo">#1</div><div class="quiz-prompt-word" id="quizPrompt"></div></div>
+      <div class="quiz-choices" id="quizChoices"></div>
+      <div class="quiz-feedback" id="quizFeedback" role="status" aria-live="polite"></div>
+      <div class="modal-actions"><button class="btn-next quiz-next" id="quizNext" onclick="advanceQuiz()" disabled>次の問題 ▶</button></div>
+    </div>
+    <div class="quiz-summary" id="quizSummary" hidden>
+      <p>チェック完了！</p><strong id="quizFinalScore"></strong><p id="quizFinalMessage"></p>
+      <div class="modal-actions"><button class="btn-next" id="quizRetry" onclick="restartQuiz(true)">間違えた語を再挑戦</button><button class="btn-prev" onclick="closeQuiz()" aria-label="閉じる">✕</button></div>
+    </div>
+  </div>
+</div>
+
 <!-- QR MODAL -->
 <div class="qr-overlay" id="qrOverlay" onclick="closeQR()">
   <div class="qr-card" onclick="event.stopPropagation()">
@@ -1201,6 +1277,7 @@
 let allWords = {};      // { '1400': [...], '1900': [...], '1000': [...] }
 let currentBook = '1900';
 let currentWords = []; // words currently shown in table
+let currentTableBook = null;
 let flashIndex = 0;
 let flashWords = [];
 let maskStates = {};   // key: `${book}-${no}` → true=masked
@@ -1230,6 +1307,7 @@ const LS_GRAMMAR_MASK = 'vocab_grammar_mask';
 // ─── INIT ───
 window.addEventListener('DOMContentLoaded', async () => {
   loadSettings();
+  syncFlashMode();
   loadMasks();
   loadTheme();
   loadFontScale();
@@ -1310,6 +1388,8 @@ function saveSettings() {
     to:   document.getElementById('rangeTo').value,
     order: document.getElementById('orderMode').value,
     mask:  document.getElementById('maskMode').value,
+    flashMode: document.getElementById('flashMode').value,
+    quizSeconds: document.getElementById('quizSeconds').value,
   };
   localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
 }
@@ -1322,6 +1402,8 @@ function loadSettings() {
     if (s.to)   document.getElementById('rangeTo').value   = s.to;
     if (s.order) document.getElementById('orderMode').value = s.order;
     if (s.mask)  document.getElementById('maskMode').value  = s.mask;
+    if (s.flashMode==='quiz') document.getElementById('flashMode').value='quiz';
+    if (['5','8','10','15','20','30','60'].includes(String(s.quizSeconds))) document.getElementById('quizSeconds').value=String(s.quizSeconds);
     clampRangeInputs();
   } catch(e) {}
 }
@@ -1571,7 +1653,7 @@ let onboardingStep = 0;
 const ONBOARDING_VOCAB = [
   { icon: '📖', title: '単語帳へようこそ', body: 'Target 1400・1900・熟語1000と、英検EX準2級〜1級の単語を、範囲を指定して学習できます。' },
   { icon: '⚙️', title: '範囲を設定', body: '右上の設定アイコンから冊子と開始・終了番号を選び、「生成」を押すと単語表が作れます。' },
-  { icon: '👆', title: 'タップで隠す/表示', body: '意味をタップすると隠したり表示したりできます。⚡フラッシュチェックでカード形式の学習もできます。' },
+  { icon: '👆', title: 'タップで隠す/表示', body: '意味をタップすると隠したり表示したりできます。⚡フラッシュチェックは暗記カード・時間制限付き4択を選べます。' },
   { icon: '🎨', title: '見た目を変える', body: '設定モーダルのアイコンから、テーマ・文字サイズの変更やQRコードでの共有ができます。' },
 ];
 const ONBOARDING_GRAMMAR = [
@@ -1642,6 +1724,7 @@ function restoreTable() {
     if (words.length === 0) return;
     selectBook(data.book, true);
     currentWords = words;
+    currentTableBook = data.book;
     renderTable(words);
   } catch(e) {}
 }
@@ -1699,6 +1782,7 @@ function generateTable() {
   }
 
   currentWords = displayWords;
+  currentTableBook = currentBook;
 
   // ボタン押下のたびにプルダウンの指示で全リセット
   displayWords.forEach(w => {
@@ -1807,7 +1891,162 @@ function toggleMask(key, textEl) {
 }
 
 // ─── FLASH CHECK ───
+
+function syncFlashMode() {
+  const isQuiz = document.getElementById('flashMode').value === 'quiz';
+  document.getElementById('quizSecondsGroup').hidden = !isQuiz;
+}
+function quizNormalize(s) {
+  return String(s ?? '').normalize('NFKC').toLowerCase().replace(/[\s・()（）〈〉「」『』\[\]［］]/g,'').trim();
+}
+function quizGlosses(s) {
+  return new Set(String(s).split(/[、,，;；／/。\n]/).map(quizNormalize).filter(Boolean));
+}
+const quizStop = new Set(['する','される','させる','こと','もの','なる','いる','ある','できる','よう','ため','とき','その','それ','人','的','し','の','を','に','が','て','な','で','と','も','は','から','まで','として','など']);
+let quizSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja',{granularity:'word'}) : null;
+function quizFeatures(w) {
+  const meaning = String(w.meaning);
+  const text = quizNormalize(meaning);
+  const tokens = new Set();
+  if (quizSegmenter) for (const t of quizSegmenter.segment(text)) {
+    if (t.isWordLike && t.segment.length>=2 && !quizStop.has(t.segment)) tokens.add(t.segment);
+  }
+  for (const m of text.matchAll(/[一-龯々]{2,}/g)) tokens.add(m[0]);
+  const kanji = new Set(text.match(/[一-龯々]/g)||[]);
+  const bigrams = new Set();
+  for (let i=0;i<text.length-1;i++) { const v=text.slice(i,i+2); if (!quizStop.has(v) && /[一-龯々ァ-ヶ]/.test(v)) bigrams.add(v); }
+  let pos = 'noun';
+  const first = meaning.split(/[／/；;、]/)[0].trim();
+  if (/^[（(〈<]?\s*[名nＮ][詞）)]/.test(first)) pos='noun';
+  else if (/^[（(〈<]?\s*[動vＶ][詞）)]|[～〜~]を|[～〜~]に.*(?:する|させる|与える)|(?:する|される|させる|できる|れる|られる|える|める|ずる|づく|つく|む|ぶ|ぬ|く|ぐ|す|つ|る|う)$/.test(first)) pos='verb';
+  else if (/(?:的な|な|しい|い|らしい|のある|のない)$/.test(first)) pos='adjective';
+  else if (/(?:に|く|として|ずつ|ごと)$/.test(first)) pos='adverb';
+  return {row:w,word:quizNormalize(w.word),meaning:text,gloss:quizGlosses(meaning),tokens,kanji,bigrams,pos};
+}
+function quizOverlap(a,b) { let count=0; for (const x of a) if (b.has(x)) count++; return count; }
+function quizSimilarity(a,b) {
+  const dice=(x,y)=>2*quizOverlap(x,y)/Math.max(1,x.size+y.size);
+  return 5*dice(a.tokens,b.tokens)+2.5*dice(a.bigrams,b.bigrams)+1.5*dice(a.kanji,b.kanji)+(a.pos===b.pos?0.65:0);
+}
+function quizOptions(question, candidates, meaningAnswer, rng=Math.random) {
+  const q=question.row ? question : quizFeatures(question);
+  const answerOf=f=>meaningAnswer?f.row.meaning:f.row.word;
+  const used=new Set([quizNormalize(answerOf(q))]);
+  const ranked=candidates.map(f=>f.row?f:quizFeatures(f)).filter(f=>f.word!==q.word && f.meaning!==q.meaning && !quizOverlap(f.gloss,q.gloss) && !used.has(quizNormalize(answerOf(f)))).map(f=>({f,rank:quizSimilarity(q,f),jitter:rng()*0.12})).sort((a,b)=>(b.rank+b.jitter)-(a.rank+a.jitter));
+  const result=[{text:answerOf(q),correct:true}];
+  for (const {f} of ranked) {
+    const key=quizNormalize(answerOf(f)); if (used.has(key)) continue;
+    used.add(key); result.push({text:answerOf(f),correct:false});
+    if(result.length===4)break;
+  }
+  if(result.length!==4)return null;
+  for(let i=result.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[result[i],result[j]]=[result[j],result[i]]}
+  return result;
+}
+
+let quizSession = null;
+const quizEl=id=>document.getElementById(id);
+function quizStopClock() {
+  if(quizSession?.raf) cancelAnimationFrame(quizSession.raf);
+  if(quizSession)quizSession.raf=0;
+}
+function quizTick() {
+  const q=quizSession;if(!q||q.answered)return;
+  const ms=Math.max(0,q.deadline-performance.now());const fraction=ms/(q.seconds*1000);
+  quizEl('quizTime').textContent=(Math.ceil(ms/100)/10).toFixed(1)+' 秒';
+  quizEl('quizTimerFill').style.transform='scaleX('+fraction+')';
+  quizEl('quizTimerFill').classList.toggle('urgent',fraction<=.25);
+  quizEl('quizTimer').setAttribute('aria-valuenow',String(Math.round(fraction*100)));
+  if(ms<=0){quizAnswer(-1);return;}
+  q.raf=requestAnimationFrame(quizTick);
+}
+function startQuiz(words=currentWords) {
+  if(!words?.length)return;
+  const pool=allWords[currentTableBook||currentBook] || words;
+  const features=pool.map(quizFeatures);
+  const byNo=new Map(features.map(f=>[f.row.no,f]));
+  const meaningAnswer=tableSwapped;
+  const uniqueAnswers=new Set(features.map(f=>quizNormalize(meaningAnswer?f.row.meaning:f.row.word)));
+  if(uniqueAnswers.size<4){showToast('4択を作成できる語が足りません');return;}
+  const questions=words.map(w=>({word:w,options:null}));
+  quizStopClock();
+  quizSession={questions,features,byNo,index:0,score:0,missed:[],seconds:Number(quizEl('quizSeconds').value)||10,meaningAnswer,answered:false,raf:0};
+  quizEl('quizOverlay').inert=false;quizEl('quizOverlay').setAttribute('aria-hidden','false');quizEl('quizOverlay').classList.add('open');quizEl('quizQuestion').hidden=false;quizEl('quizSummary').hidden=true;
+  renderQuizQuestion();
+}
+function renderQuizQuestion() {
+  const q=quizSession;if(!q)return;
+  quizStopClock();q.answered=false;
+  let item=q.questions[q.index];
+  while(item){
+    item.options ||= quizOptions(q.byNo.get(item.word.no)||quizFeatures(item.word),q.features,q.meaningAnswer);
+    if(item.options)break;
+    q.questions.splice(q.index,1);item=q.questions[q.index];
+  }
+  if(!item){if(q.questions.length){finishQuiz();}else{closeQuiz();showToast('4択を作成できる語が足りません');}return;}
+  const w=item.word;
+  quizEl('quizProgress').textContent=(q.index+1)+' / '+q.questions.length;
+  quizEl('quizScore').textContent='正解 '+q.score;
+  quizEl('quizNo').textContent='#'+w.no;quizEl('quizPrompt').textContent=q.meaningAnswer?w.word:w.meaning;
+  quizEl('quizPrompt').classList.toggle('jp',!q.meaningAnswer);
+  const container=quizEl('quizChoices');container.replaceChildren();
+  item.options.forEach((option,i)=>{
+    const b=document.createElement('button');b.type='button';b.className='quiz-choice';b.dataset.index=i;
+    const n=document.createElement('span');n.className='quiz-choice-num';n.textContent=i+1;
+    const label=document.createElement('span');label.textContent=option.text;
+    const mark=document.createElement('span');mark.className='quiz-choice-mark';mark.setAttribute('aria-hidden','true');
+    b.append(n,label,mark);b.addEventListener('click',()=>quizAnswer(i));container.append(b);
+  });
+  quizEl('quizFeedback').textContent='';quizEl('quizFeedback').className='quiz-feedback';
+  quizEl('quizNext').disabled=true;quizEl('quizNext').textContent=q.index===q.questions.length-1?'結果を見る ▶':'次の問題 ▶';
+  q.deadline=performance.now()+q.seconds*1000;
+  quizTick();
+}
+function quizAnswer(index) {
+  const q=quizSession;if(!q||q.answered)return;
+  if(performance.now()>=q.deadline)index=-1;
+  q.answered=true;quizStopClock();
+  if(index===-1){quizEl('quizTime').textContent='0.0 秒';quizEl('quizTimerFill').style.transform='scaleX(0)';quizEl('quizTimerFill').classList.add('urgent');quizEl('quizTimer').setAttribute('aria-valuenow','0');}
+  const item=q.questions[q.index],correct=item.options.findIndex(o=>o.correct);
+  const isCorrect=index===correct;
+  for(const [i,b] of [...quizEl('quizChoices').children].entries()){
+    b.disabled=true;
+    if(i===correct){b.classList.add('correct');b.querySelector('.quiz-choice-mark').textContent='✓';b.setAttribute('aria-label',item.options[i].text+'、正解');}
+    else if(i===index){b.classList.add('incorrect');b.querySelector('.quiz-choice-mark').textContent='×';b.setAttribute('aria-label',item.options[i].text+'、不正解');}
+  }
+  if(isCorrect)q.score++;else q.missed.push(item.word);
+  quizEl('quizScore').textContent='正解 '+q.score;
+  const fb=quizEl('quizFeedback');fb.className='quiz-feedback '+(isCorrect?'correct':'incorrect');
+  fb.textContent=isCorrect?'正解！': (index===-1?'時間切れ':'不正解')+'　正しい答え：'+item.options[correct].text;
+  quizEl('quizNext').disabled=false;
+}
+function advanceQuiz() {
+  const q=quizSession;if(!q||!q.answered)return;
+  if(q.index+1<q.questions.length){q.index++;renderQuizQuestion();return;}
+  finishQuiz();
+}
+function finishQuiz() {
+  const q=quizSession;if(!q)return;
+  quizStopClock();quizEl('quizQuestion').hidden=true;quizEl('quizSummary').hidden=false;
+  quizEl('quizProgress').textContent=q.questions.length+' / '+q.questions.length;
+  quizEl('quizFinalScore').textContent=q.score+' / '+q.questions.length;
+  quizEl('quizFinalMessage').textContent=q.missed.length?'間違い・時間切れ '+q.missed.length+'語':'全問正解！';
+  quizEl('quizRetry').textContent=q.missed.length?'間違えた語を再挑戦':'もう一度';
+}
+function restartQuiz(missedOnly) {
+  const q=quizSession;if(!q)return;startQuiz(missedOnly&&q.missed.length?[...q.missed]:q.questions.map(x=>x.word));
+}
+function closeQuiz() {quizStopClock();quizSession=null;const overlay=quizEl('quizOverlay');overlay.classList.remove('open');overlay.inert=true;overlay.setAttribute('aria-hidden','true');}
+document.addEventListener('keydown',e=>{
+  if(!quizSession||!quizEl('quizOverlay').classList.contains('open'))return;
+  if(e.key==='Escape'){e.preventDefault();closeQuiz();return;}
+  if(e.repeat)return;
+  if(!quizSession.answered&&/^[1-4]$/.test(e.key)){e.preventDefault();quizAnswer(Number(e.key)-1);}
+  else if(e.key==='Enter'&&quizSession.answered&&!quizEl('quizQuestion').hidden){e.preventDefault();advanceQuiz();}
+});
+
 function openFlash() {
+  if (document.getElementById('flashMode').value==='quiz') { startQuiz(); return; }
   if (!currentWords || currentWords.length === 0) return;
   flashWords = [...currentWords];
   flashIndex = 0;
@@ -1910,10 +2149,14 @@ function resetAll() {
   document.getElementById('rangeTo').value = '100';
   document.getElementById('orderMode').value = 'ordered';
   document.getElementById('maskMode').value = 'hide';
+  document.getElementById('flashMode').value = 'card';
+  document.getElementById('quizSeconds').value = '10';
+  syncFlashMode();
   saveSettings();
 
   // 表をクリア
   currentWords = [];
+  currentTableBook = null;
   tableSwapped = true;
   localStorage.removeItem(LS_TABLE);
   localStorage.removeItem(LS_MASKS);
