@@ -181,6 +181,9 @@
     margin-bottom: 14px;
   }
 
+  .book-selector.eiken-selector { margin-top: -6px; }
+  .eiken-selector .book-btn { min-width: 0; }
+
   .book-btn {
     flex: 1;
     padding: 10px 4px;
@@ -1053,6 +1056,13 @@
       <button class="book-btn" data-book="1000" onclick="selectBook('1000')">熟語1000</button>
     </div>
 
+    <div class="book-selector eiken-selector" aria-label="英検EX">
+      <button class="book-btn" data-book="eiken-pre2" onclick="selectBook('eiken-pre2')">準2級EX</button>
+      <button class="book-btn" data-book="eiken-2" onclick="selectBook('eiken-2')">2級EX</button>
+      <button class="book-btn" data-book="eiken-pre1" onclick="selectBook('eiken-pre1')">準1級EX</button>
+      <button class="book-btn" data-book="eiken-1" onclick="selectBook('eiken-1')">1級EX</button>
+    </div>
+
     <!-- Range -->
     <div class="controls">
       <div class="control-group">
@@ -1203,7 +1213,8 @@ let grammarLoadPromise = null;
 let grammarMaskMode = 'show'; // 'show' | 'hide'（文法モードの訳・「」部分の初期表示）
 
 // 冊子ごとの最大掲載番号（範囲指定の上限に使う）
-const BOOK_MAX = { '1400': 1400, '1900': 1900, '1000': 1000 };
+const BOOK_MAX = { '1400': 1400, '1900': 1900, '1000': 1000, 'eiken-pre2': 1450, 'eiken-2': 2020, 'eiken-pre1': 2412, 'eiken-1': 2946 };
+const EIKEN_BOOKS = ['eiken-pre2', 'eiken-2', 'eiken-pre1', 'eiken-1'];
 // 文字サイズ段階ごとの拡大率
 const FONT_SCALE_MAP = { 1: 0.85, 2: 0.925, 3: 1, 4: 1.15, 5: 1.3 };
 
@@ -1229,23 +1240,21 @@ window.addEventListener('DOMContentLoaded', async () => {
     const el = e.target.closest('.gmask');
     if (el) el.classList.toggle('revealed');
   });
-  await loadBook('1400');
-  await loadBook('1900');
-  await loadBook('1000');
+  await Promise.all(Object.keys(BOOK_MAX).map(loadBook));
   restoreTable(); // CSVロード後に表を復元
 });
 
 async function loadBook(book) {
   // CDN/ブラウザキャッシュを回避し、常に最新のCSVを取得する
-  const filename = `target${book}.csv?_=${Date.now()}`;
+  const filename = `${EIKEN_BOOKS.includes(book) ? book : 'target'+book}.csv?_=${Date.now()}`;
   try {
     const resp = await fetch(filename);
     if (!resp.ok) throw new Error('not found');
     const text = await resp.text();
-    allWords[book] = parseCSV(text);
+    allWords[book] = EIKEN_BOOKS.includes(book) ? parseEikenCSV(text, BOOK_MAX[book]) : parseCSV(text);
   } catch(e) {
     // サンプルデータにフォールバック
-    allWords[book] = generateSampleData(book);
+    allWords[book] = EIKEN_BOOKS.includes(book) ? [] : generateSampleData(book);
   }
 }
 
@@ -1258,6 +1267,19 @@ function parseCSV(text) {
     const meaning = parts.slice(2).join(',').trim();
     return { no, word, meaning };
   }).filter(w => w.word);
+}
+
+// 英検EXは番号・語句・意味の標準CSV。引用符内のカンマは区切りではない。
+function parseEikenCSV(text, expected) {
+  const rows = text.replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/);
+  if (rows[0] !== 'no,word,meaning') throw new Error('Invalid Eiken EX CSV header');
+  const words = rows.slice(1).map((line, i) => {
+    const match = /^"(\d+)","((?:[^"]|"")*)","((?:[^"]|"")*)"$/.exec(line);
+    if (!match || Number(match[1]) !== i + 1) throw new Error('Invalid Eiken EX row ' + (i+1));
+    return {no: Number(match[1]), word: match[2].replaceAll('""','"'), meaning: match[3].replaceAll('""','"')};
+  });
+  if (words.length !== expected || words.some(w => !w.word.trim() || !w.meaning.trim())) throw new Error('Incomplete Eiken EX CSV');
+  return words;
 }
 
 function generateSampleData(book) {
@@ -1547,7 +1569,7 @@ function scrollToLesson(n) {
 // 単語帳・文法モードのどちらからも呼べるよう、内容は appMode で出し分ける
 let onboardingStep = 0;
 const ONBOARDING_VOCAB = [
-  { icon: '📖', title: '単語帳へようこそ', body: 'Target 1400・1900・熟語1000の単語を、範囲を指定して学習できます。' },
+  { icon: '📖', title: '単語帳へようこそ', body: 'Target 1400・1900・熟語1000と、英検EX準2級〜1級の単語を、範囲を指定して学習できます。' },
   { icon: '⚙️', title: '範囲を設定', body: '右上の設定アイコンから冊子と開始・終了番号を選び、「生成」を押すと単語表が作れます。' },
   { icon: '👆', title: 'タップで隠す/表示', body: '意味をタップすると隠したり表示したりできます。⚡フラッシュチェックでカード形式の学習もできます。' },
   { icon: '🎨', title: '見た目を変える', body: '設定モーダルのアイコンから、テーマ・文字サイズの変更やQRコードでの共有ができます。' },
@@ -1618,7 +1640,7 @@ function restoreTable() {
     (allWords[data.book] || []).forEach(w => wordMap[w.no] = w);
     const words = data.words.map(no => wordMap[no]).filter(Boolean);
     if (words.length === 0) return;
-    currentBook = data.book;
+    selectBook(data.book, true);
     currentWords = words;
     renderTable(words);
   } catch(e) {}
@@ -1626,6 +1648,7 @@ function restoreTable() {
 
 // ─── BOOK SELECTION ───
 function selectBook(book, silent = false) {
+  if (!Object.hasOwn(BOOK_MAX, book)) return;
   currentBook = book;
   document.querySelectorAll('.book-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.book === book);
@@ -1654,6 +1677,10 @@ function step(id, delta) {
 
 // ─── GENERATE TABLE ───
 function generateTable() {
+  if (EIKEN_BOOKS.includes(currentBook) && !allWords[currentBook]?.length) {
+    showToast('英検EXの読み込みができませんでした。再読み込みしてください');
+    return;
+  }
   const from  = parseInt(document.getElementById('rangeFrom').value);
   const to    = parseInt(document.getElementById('rangeTo').value);
   const order = document.getElementById('orderMode').value;

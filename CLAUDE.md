@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Target Vocabulary Checker — a client-side single-page application for Japanese English learners to study vocabulary from the Target 1400/1900 series and the Target 1000 idiom list, plus a grammar reference mode (「超特急英文法 攻略ポイント集」全23講) for browsing example sentences and memorization lists. No backend, no build step, no package manager.
+Target Vocabulary Checker — a client-side single-page application for Japanese English learners to study vocabulary from the Target 1400/1900 series, the Target 1000 idiom list, and Eiken EX (pre-2, 2, pre-1, 1), plus a grammar reference mode (「超特急英文法 攻略ポイント集」全23講) for browsing example sentences and memorization lists. No backend, no build step, no package manager.
 
 ## Running the App
 
@@ -13,7 +13,7 @@ python3 -m http.server 8080
 # then visit http://localhost:8080
 ```
 
-The CSV data files (`target1400.csv`, `target1900.csv`, `target1000.csv`) and `grammar.json` must be in the same directory as `index.html`. If the CSVs are missing, the app falls back to inline sample data automatically; if `grammar.json` fails to load, 文法モード shows an error message in place of the content.
+The CSV data files (`target1400.csv`, `target1900.csv`, `target1000.csv`, `eiken-pre2.csv`, `eiken-2.csv`, `eiken-pre1.csv`, `eiken-1.csv`) and `grammar.json` must be in the same directory as `index.html`. If a Target CSV is missing, the app falls back to inline sample data; Eiken EX files never fall back to unrelated words; if `grammar.json` fails to load, 文法モード shows an error message in place of the content.
 
 ---
 
@@ -83,7 +83,7 @@ The CSV data files (`target1400.csv`, `target1900.csv`, `target1000.csv`) and `g
 #### 冊子ごとの最大番号
 
 ```js
-const BOOK_MAX = { '1400': 1400, '1900': 1900, '1000': 1000 };
+const BOOK_MAX = { '1400': 1400, '1900': 1900, '1000': 1000, 'eiken-pre2': 1450, 'eiken-2': 2020, 'eiken-pre1': 2412, 'eiken-1': 2946 };
 ```
 
 範囲入力（開始番号・終了番号）は `clampRangeInputs()` によって常に `[1, BOOK_MAX[currentBook]]` に収められる。冊子を切り替えたとき（`selectBook()`）と設定復元時（`loadSettings()`）の両方で呼び出す。
@@ -110,6 +110,8 @@ no,word,meaning
 `meaning` はカンマを含む場合があるため、パーサーは `parts.slice(2).join(',')` で結合する。パーサーはクォート（`"..."`）を解釈しないため、**CSV 生成時にカンマを含む `meaning` をダブルクォートで囲んではいけない**（そのまま表示に混入する）。カンマはクォートなしでそのまま書く。
 
 `target1000.csv` は Target 1000（熟語）のデータで、`no` は 1〜1000。
+
+英検EXの4ファイルはWorksの単語Ⅰから公開配布許諾済みのデータを移植したもの。番号・語句・意味を保持し、引用符によるカンマ・ダブルクォートのエスケープに対応する。準2級1,450、2級2,020、準1級2,412、1級2,946。`parseEikenCSV()` は全番号と件数を検証し、不完全なデータは表示しない。
 
 #### grammar.json フォーマット
 
@@ -379,7 +381,7 @@ element.classList.remove('open');
 ### 非同期処理
 
 - `async/await` を使用する（`Promise.then()` チェーンは使わない）。
-- CSV 読み込みは両冊を並列フェッチ（`DOMContentLoaded` で `loadBook('1400')` と `loadBook('1900')` を `await` で順次呼び出し）。
+- CSV 読み込みは `DOMContentLoaded` で `Promise.all(Object.keys(BOOK_MAX).map(loadBook))` により並列フェッチ。
 
 ### エラーハンドリング
 
